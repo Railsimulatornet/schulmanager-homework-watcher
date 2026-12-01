@@ -14,13 +14,13 @@ Diese Betriebsprüfung meldet die lokale Zeitplanung; sie bestätigt keine erfol
 [![CodeQL](https://github.com/Railsimulatornet/schulmanager-homework-watcher/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Railsimulatornet/schulmanager-homework-watcher/actions/workflows/codeql.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Version **3.0.1** · [Deutsch](#deutsch) · [English](#english)
+Version **3.0.3** · [Deutsch](#deutsch) · [English](#english)
 
 ## Deutsch
 
 Dies ist eine Community-Lösung und kein offizielles Produkt von Schulmanager oder UGREEN. Die Nutzung erfolgt mit dem eigenen Eltern- oder Schülerkonto.
 
-Version **3.0.1** enthält die lokal getestete modulare Erweiterung sowie die Sicherheitskorrekturen von 2.0.6.
+Version **3.0.3** enthält die lokal getestete modulare Erweiterung sowie die Sicherheitskorrekturen von 2.0.6.
 Überwacht die im eigenen Schulmanager-Konto sichtbaren Daten, dokumentiert Änderungen und versendet getrennte deutsche HTML-/Text-Mails mit Nachweisen.
 
 ## Bereiche und Mailsteuerung
@@ -137,7 +137,7 @@ Die vollständige Variablenvorlage steht in [.env.example](.env.example). Die Li
 
 This is a community project, not an official Schulmanager or UGREEN product. Use your own parent or student account.
 
-Version **3.0.1** builds on the tested local modular watcher and adopts the security fixes from 2.0.6. It collects data visible to your own Schulmanager account, records changes, and sends separate German HTML/text emails. `firstSeenAt` means first observed by this watcher, not published by Schulmanager.
+Version **3.0.3** builds on the tested local modular watcher and adopts the security fixes from 2.0.6. It collects data visible to your own Schulmanager account, records changes, and sends separate German HTML/text emails. `firstSeenAt` means first observed by this watcher, not published by Schulmanager.
 
 ### Areas and notifications
 
