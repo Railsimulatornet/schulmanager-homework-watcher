@@ -2,7 +2,7 @@ FROM mcr.microsoft.com/playwright:v1.65.1-noble
 
 WORKDIR /app
 
-LABEL org.opencontainers.image.version="3.0.2"
+LABEL org.opencontainers.image.version="3.0.4"
 
 ENV NODE_ENV=production \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1

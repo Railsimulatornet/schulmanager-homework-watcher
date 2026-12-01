@@ -88,6 +88,10 @@ function findBundleVersionInChunk(scriptText) {
   match = text.match(/const\s+([A-Za-z_$][\w$]*)\s*=\s*['"]([a-f0-9]{8,})['"];[\s\S]{0,4000}?bundleVersion\s*:\s*\1/i);
   if (match) return match[2];
 
+  // The current frontend initializes the version inside a bundled initializer.
+  match = text.match(/\bvar\s+([A-Za-z_$][\w$]*),\s*[A-Za-z_$][\w$]*\s*=\s*[A-Za-z_$][\w$]*\(\(\)\s*=>\s*\{\s*\1\s*=\s*['"]([a-f0-9]{8,})['"]\s*;?\s*\}\);[\s\S]{0,4000}?\bbundleVersion\s*:\s*\1\s*,/i);
+  if (match) return match[2];
+
   return null;
 }
 
@@ -166,25 +170,6 @@ async function login(config) {
     throw new Error('Keine Zugangsdaten konfiguriert. Bitte SCHULMANAGER_USERNAME und SCHULMANAGER_PASSWORD setzen.');
   }
 
-  const saltResult = await fetchJson(`${config.baseUrl}/api/get-salt`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json, text/plain, */*',
-      'Origin': config.baseUrl,
-      'Referer': `${config.baseUrl}/`,
-      'User-Agent': config.userAgent
-    },
-    body: JSON.stringify({
-      emailOrUsername: config.username,
-      institutionId: null
-    })
-  }, config.playwrightTimeoutMs);
-
-  if (!saltResult.response.ok) {
-    throw Object.assign(new Error(`Salt-Abruf fehlgeschlagen (HTTP ${saltResult.response.status}).`), { httpStatus:saltResult.response.status });
-  }
-
   const loginResult = await fetchJson(`${config.baseUrl}/api/login`, {
     method: 'POST',
     headers: {
@@ -197,7 +182,6 @@ async function login(config) {
     body: JSON.stringify({
       emailOrUsername: config.username,
       password: config.password,
-      hash: null,
       mobileApp: false,
       institutionId: null
     })

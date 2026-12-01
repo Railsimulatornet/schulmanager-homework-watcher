@@ -1,6 +1,6 @@
 {
   "name": "schulmanager-homework-watcher",
-  "version": "3.0.3",
+  "version": "3.0.4",
   "description": "Modularer Schulmanager-Watcher mit Änderungsnachweisen und getrennten Benachrichtigungen",
   "main": "src/scheduler.js",
   "scripts": {

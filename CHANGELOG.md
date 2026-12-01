@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.0.4 - 2026-12-01
+
+- Anmeldung und Abruf an die aktuelle Schulmanager-Webseite angepasst.
+- Tests für den direkten Login und die Versionskennung der Webseite ergänzt.
+- Updated sign-in and data retrieval for the current Schulmanager website.
+
 ## v3.0.3 - 2026-12-01
 
 - Zeitplanung, Container-Healthcheck und Schutz vor überschneidenden Abrufen verbessert.
