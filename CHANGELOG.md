@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.0.3 - 2026-12-01
+
+- Zeitplanung, Container-Healthcheck und Schutz vor überschneidenden Abrufen verbessert.
+- Playwright 1.65.1, Nodemailer 10.6.1 und dotenv 18.0.10.
+- Improved scheduler, container health check and protection against overlapping runs.
+
 ## v3.0.1 - 2026-10-22
 
 ### Funktionen
