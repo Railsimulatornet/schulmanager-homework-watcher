@@ -219,23 +219,37 @@ jobs:
 
           ZIP="${RUNNER_TEMP}/schulmanager-homework-watcher_v${{ needs.build.outputs.version }}.zip"
 
+          release_paths=(
+            .dockerignore .env.example CHANGELOG.md Dockerfile LICENSE README.md
+            docker-compose.yaml package.json package-lock.json src
+            docs/Schulmanager-Homework-Watcher_Handbuch_DE_v1.0.pdf
+          )
           git archive \
             --format=zip \
             --output="${ZIP}" \
-            "${GITHUB_SHA}"
+            "${GITHUB_SHA}" -- "${release_paths[@]}"
 
-          python3 - "$ZIP" "${{ needs.build.outputs.version }}" <<'PY'
+          python3 - "$ZIP" "${{ needs.build.outputs.version }}" "${release_paths[@]}" <<'PY'
           import json, sys, zipfile
           from pathlib import PurePosixPath
           with zipfile.ZipFile(sys.argv[1]) as archive:
               names = archive.namelist()
               assert archive.testzip() is None and len(names) == len(set(names))
-              required = {"package.json", "package-lock.json", "Dockerfile", "docker-compose.yaml", ".env.example", "README.md", "LICENSE", "src/scheduler.js", "src/healthcheck.js", "docs/Schulmanager-Homework-Watcher_Handbuch_DE_v1.0.pdf"}
+              version = sys.argv[2]
+              required = set(sys.argv[3:]) - {"src"}
+              required.update({"src/scheduler.js", "src/healthcheck.js"})
               assert required.issubset(names), required - set(names)
-              assert not any(PurePosixPath(n).is_absolute() or ".." in PurePosixPath(n).parts or n == ".env" or n.startswith(("data/", "node_modules/")) for n in names)
-              assert json.loads(archive.read("package.json"))["version"] == sys.argv[2]
+              blocked = {".env", ".git", ".github", "__pycache__", "data", "node_modules", "test", "tests",
+                         "RELEASE_VERIFICATION.md", "SHA256SUMS", "SHA256SUMS.txt"}
+              for name in names:
+                  path = PurePosixPath(name)
+                  assert not path.is_absolute() and ".." not in path.parts, name
+                  assert not blocked.intersection(path.parts), name
+                  assert name in required or name == "docs/" or name.startswith("src/"), name
+              assert json.loads(archive.read("package.json"))["version"] == version
               lock = json.loads(archive.read("package-lock.json"))
-              assert lock["version"] == lock["packages"][""]["version"] == sys.argv[2]
+              assert lock["version"] == lock["packages"][""]["version"] == version
+              assert f'LABEL org.opencontainers.image.version="{version}"' in archive.read("Dockerfile").decode().splitlines()
           print("Release ZIP, version and required files verified.")
           PY
           sha256sum "$ZIP"
