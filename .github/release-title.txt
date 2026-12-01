@@ -1,1 +1,1 @@
-v3.0.3 – Zeitplanung und Containerprüfung verbessert
+v3.0.4 – Anmeldung wiederhergestellt
