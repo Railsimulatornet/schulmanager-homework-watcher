@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { createSession } = require('../src/lib/collector');
+const { callEndpoint, createSession } = require('../src/lib/collector');
 
 const versions = [
   ['bundled initializer', 'var v,init=run(()=>{v="1234abcd56"});const body={bundleVersion:v,requests:[]};'],
@@ -51,5 +51,26 @@ for (const [format, script] of versions) {
 
     assert.equal(session.bundleInfo.version, '1234abcd56');
     assert.deepEqual(requests, ['/api/login', ...replies.keys()]);
+  });
+}
+
+for (const status of [401, 403]) {
+  test('An expired session is reported without refreshing the frontend (' + status + ')', async (t) => {
+    const config = {
+      baseUrl: 'https://schulmanager.test',
+      userAgent: 'watcher-test',
+      playwrightTimeoutMs: 1000
+    };
+    const session = { token: 'expired-test-token', bundleInfo: { version: '1234abcd56' } };
+    const requests = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      requests.push(new URL(url).pathname);
+      assert.equal(options.headers.Authorization, 'Bearer expired-test-token');
+      return Response.json({ results: [{ status }] });
+    });
+
+    await assert.rejects(callEndpoint(config, session, 'homework', 'list'), { httpStatus: status });
+    assert.deepEqual(requests, ['/api/calls']);
+    assert.equal(session.bundleRefreshed, undefined);
   });
 }
