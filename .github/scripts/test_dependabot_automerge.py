@@ -1,8 +1,12 @@
 """Offline negative-path tests for the trusted Dependabot merge gate."""
+from contextlib import redirect_stdout
+from io import StringIO
+import json
 import unittest
 from unittest.mock import patch
 
 import dependabot_automerge as m
+from test_dependabot_automerge_policy import entry, npm_case, release
 
 
 class DummyAPI:
@@ -51,14 +55,16 @@ def action_diff(before='v4.39.0', after='v4.39.1', kind='upload-sarif', path='.g
                       f'+        uses: github/codeql-action/{kind}@{after}'}]
 
 
-def sample_api(require_pipeline=False):
+def sample_api(require_pipeline=False, repository='autoheal'):
     a = DummyAPI()
+    a.repo = f'Railsimulatornet/{repository}'
+    config = m.CONFIG[repository]
     a.revisions[('.github/workflows/security-scan.yml', 'b' * 40)] = 'uses: github/codeql-action/upload-sarif@v4.39.0\n'
     head = 'h' * 40
-    name = 'Railsimulatornet/autoheal'
+    name = a.repo
     a.lists[f'/repos/{name}/actions/runs?event=pull_request&head_sha={head}'] = [
         {'status': 'completed', 'conclusion': 'success', 'name': 'CodeQL'}]
-    expected = ('CodeQL', 'Analyze (actions)', 'Analyze (python)')
+    expected = ('CodeQL', *config['codeql'])
     a.lists[f'/repos/{name}/commits/{head}/check-runs'] = [
         {'status': 'completed', 'conclusion': 'success', 'name': n} for n in expected]
     a.lists[f'/repos/{name}/pulls/7/files'] = action_diff()
@@ -77,10 +83,10 @@ def sample_api(require_pipeline=False):
     }
     if require_pipeline:
         a.lists[f'/repos/{name}/actions/runs?event=pull_request&head_sha={head}'].append(
-            {'status': 'completed', 'conclusion': 'success', 'name': 'Docker Image'})
+            {'status': 'completed', 'conclusion': 'success', 'name': config['pipeline']})
         a.lists[f'/repos/{name}/commits/{head}/check-runs'].extend(
             {'status': 'completed', 'conclusion': 'success', 'name': n}
-            for n in ('metadata', 'security / security', 'validate'))
+            for n in config['jobs'])
     return a, head
 
 
@@ -141,6 +147,71 @@ class PatchValidation(unittest.TestCase):
         with self.assertRaises(m.Blocked):
             m.patch_family({'labels': [{'name': 'automerge:patch:docker'},
                                             {'name': 'automerge:patch:pip'}]})
+
+
+class UnlabelledSchoolPatches(unittest.TestCase):
+    def candidate(self, version='1.2.4'):
+        repo = 'schulmanager-homework-watcher'
+        api, head = sample_api(require_pipeline=True, repository=repo)
+        root = f'/repos/{api.repo}'
+        api.data[f'{root}/pulls/7']['labels'] = [{'name': 'dependencies'}]
+        api.data[f'{root}/pulls/7']['head']['ref'] = 'dependabot/npm_and_yarn/npm-patch'
+        old, new = npm_case()
+        new['package.json']['dependencies']['demo'] = version
+        new['package-lock.json']['packages']['']['dependencies']['demo'] = version
+        new['package-lock.json']['packages']['node_modules/demo'] = entry('demo', version)
+        api.lists[f'{root}/pulls/7/files'] = [
+            {'filename': path, 'status': 'modified'} for path in old
+        ]
+        for ref, files in (('b' * 40, old), (head, new)):
+            api.data[f'{root}/contents?ref={ref}'] = [{'name': path} for path in files]
+            for path, data in files.items():
+                api.revisions[(path, ref)] = json.dumps(data)
+        return api, m.CONFIG[repo]
+
+    def evaluate(self, api, config, dry_run):
+        output = StringIO()
+        verify = m.patch_policy.verify
+
+        def verify_with_registry_fixture(family, before, after):
+            return verify(family, before, after, release)
+
+        with patch.object(m.patch_policy, 'verify', side_effect=verify_with_registry_fixture):
+            with redirect_stdout(output):
+                m.merge_candidate(api, 7, config, dry_run)
+        return output.getvalue()
+
+    def test_patch_without_label_is_reported_without_merge_or_publication(self):
+        for dry_run in (False, True):
+            with self.subTest(dry_run=dry_run):
+                api, config = self.candidate()
+                self.assertIn('PASS REVIEW #7:', self.evaluate(api, config, dry_run))
+                self.assertFalse(any(call[0] in ('PUT', 'POST') for call in api.calls))
+
+    def test_same_evidence_does_not_authorize_a_minor_update(self):
+        api, config = self.candidate('1.3.0')
+        with self.assertRaises(m.Blocked):
+            self.evaluate(api, config, False)
+        self.assertFalse(any(call[0] in ('PUT', 'POST') for call in api.calls))
+
+    def test_unlabelled_patch_still_requires_container_checks(self):
+        api, config = self.candidate()
+        head = api.data[f'/repos/{api.repo}/pulls/7']['head']['sha']
+        api.lists[f'/repos/{api.repo}/commits/{head}/check-runs'] = [
+            item for item in api.lists[f'/repos/{api.repo}/commits/{head}/check-runs']
+            if item['name'] != 'trivy (arm64, ubuntu-24.04-arm)'
+        ]
+        with self.assertRaisesRegex(m.Blocked, 'Expected successful checks missing'):
+            self.evaluate(api, config, False)
+        self.assertFalse(any(call[0] in ('PUT', 'POST') for call in api.calls))
+
+    def test_conflicting_patch_labels_block_classification(self):
+        api, config = self.candidate()
+        api.data[f'/repos/{api.repo}/pulls/7']['labels'] = [
+            {'name': 'automerge:patch:npm'}, {'name': 'automerge:patch:github-actions'}
+        ]
+        with self.assertRaisesRegex(m.Blocked, 'No unambiguous Dependabot patch classification'):
+            self.evaluate(api, config, False)
 
 
 class Alignment(unittest.TestCase):
@@ -204,7 +275,7 @@ class Merging(unittest.TestCase):
         a.lists[f'/repos/{a.repo}/pulls/7/files'] = [{'filename': 'Dockerfile', 'status': 'modified'}]
         a.files['Dockerfile'] = 'FROM alpine:3.24.2\n'
         a.revisions[('Dockerfile', 'b' * 40)] = 'FROM alpine:3.24.1\n'
-        self.assertEqual(m.verify_candidate(a, 7, m.CONFIG['autoheal']), (sha, 'docker', 'b' * 40))
+        self.assertEqual(m.verify_candidate(a, 7, m.CONFIG['autoheal']), (sha, 'docker', 'b' * 40, True))
 
     def test_stale_label_and_misleading_diff_cannot_authorize_nonpatch(self):
         for version in ('3.25.0', '4.0.0'):
@@ -232,7 +303,7 @@ class Merging(unittest.TestCase):
 
     def test_up_to_date_validates(self):
         a, sha = sample_api(require_pipeline=True)
-        self.assertEqual(m.verify_candidate(a, 7, m.CONFIG['autoheal']), (sha, 'github-actions', 'b' * 40))
+        self.assertEqual(m.verify_candidate(a, 7, m.CONFIG['autoheal']), (sha, 'github-actions', 'b' * 40, True))
 
     def test_stale_branch_blocked(self):
         a, sha = sample_api(require_pipeline=True)
@@ -402,7 +473,7 @@ class CompleteEvidenceAndBoundDispatch(unittest.TestCase):
             api, head = self.candidate()
             # Classification has its own complete tests; exercise the real post-merge caller here.
             with self.subTest(family=family), patch.object(m, 'verify_candidate',
-                    return_value=(head, family, 'b' * 40)):
+                    return_value=(head, family, 'b' * 40, True)):
                 m.merge_candidate(api, 7, config, False)
             writes = [call for call in api.calls if call[0] == 'POST']
             if family == 'npm':
