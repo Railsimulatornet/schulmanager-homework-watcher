@@ -30,6 +30,7 @@ CONFIG = {
         'jobs': ('build', 'trivy (amd64, ubuntu-24.04)', 'trivy (arm64, ubuntu-24.04-arm)'),
         'dispatch': 'security-scan.yml',
         'dispatch_publish': True,
+        'report_unlabelled_npm': True,
         'npm': ('package.json', 'package-lock.json', 'npm-shrinkwrap.json'),
     },
     'UGREEN-NAS-Lyrics-Downloader': {
@@ -123,12 +124,14 @@ class GitHubAPI:
         return base64.b64decode(data['content']).decode('utf-8')
 
 
-def patch_family(pr):
+def patch_family(pr, allow_unlabelled_npm=False):
     labels = {x['name'] for x in pr['labels']}
     families = [family for label, family in PATCH_LABELS.items() if label in labels]
-    if len(families) != 1:
-        raise Blocked('No unambiguous Dependabot patch classification')
-    return families[0]
+    if len(families) == 1:
+        return families[0], True
+    if not families and allow_unlabelled_npm:
+        return 'npm', False
+    raise Blocked('No unambiguous Dependabot patch classification')
 
 
 def check_codeql_patch(files):
@@ -293,7 +296,7 @@ def verify_candidate(api, number, config, event_sha=None):
     sha = pr['head']['sha']
     if event_sha and sha != event_sha:
         raise Blocked('Trigger belongs to an older commit')
-    family = patch_family(pr)
+    family, labelled = patch_family(pr, config.get('report_unlabelled_npm', False))
     files = api.pages(f'/repos/{repo}/pulls/{int(number)}/files')
     require_pipeline = eligible_files(family, files, config)
     if family == 'github-actions':
@@ -309,11 +312,14 @@ def verify_candidate(api, number, config, event_sha=None):
         raise Blocked('PR not proven mergeable')
     verify_actual_patch(api, pr, family, files)
     verify_checks(api, sha, config, require_pipeline)
-    return sha, family, main
+    return sha, family, main, labelled
 
 
 def merge_candidate(api, number, config, dry_run, event_sha=None):
-    sha, family, verified_main = verify_candidate(api, number, config, event_sha)
+    sha, family, verified_main, labelled = verify_candidate(api, number, config, event_sha)
+    if not labelled:
+        print(f'PASS REVIEW #{number}: verified {sha}, family={family}; patch label missing')
+        return
     if dry_run:
         print(f'PASS DRY-RUN #{number}: verified {sha}, family={family}')
         return
