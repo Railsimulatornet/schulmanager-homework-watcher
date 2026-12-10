@@ -1,9 +1,9 @@
-# Schulmanager Homework Watcher v3.0.4
+# Schulmanager Homework Watcher v3.0.5
 
 ## Deutsch
 
-Anmeldung und Abruf funktionieren wieder 🙂 Beim Update bitte wie gewohnt `.env` und den Ordner `data/` beibehalten.
+Playwright und das passende Browser-Image sind jetzt auf 1.65.2. Beim Update bitte wie gewohnt `.env` und den Ordner `data/` beibehalten.
 
 ## English
 
-Sign-in and data retrieval work again 🙂 Keep your existing `.env` and `data/` directory when updating.
+Playwright and its matching browser image are now on 1.65.2. Keep your existing `.env` and `data/` directory when updating.
