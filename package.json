@@ -15,6 +15,6 @@
     "luxon": "3.7.2",
     "node-cron": "4.6.0",
     "nodemailer": "10.6.3",
-    "playwright": "1.65.1"
+    "playwright": "1.65.2"
   }
 }
