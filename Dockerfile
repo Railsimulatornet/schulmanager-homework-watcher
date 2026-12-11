@@ -1,8 +1,8 @@
-FROM mcr.microsoft.com/playwright:v1.65.1-noble
+FROM mcr.microsoft.com/playwright:v1.65.2-noble
 
 WORKDIR /app
 
-LABEL org.opencontainers.image.version="3.0.4"
+LABEL org.opencontainers.image.version="3.0.5"
 
 ENV NODE_ENV=production \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
