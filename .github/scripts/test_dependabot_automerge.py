@@ -181,12 +181,43 @@ class UnlabelledSchoolPatches(unittest.TestCase):
                 m.merge_candidate(api, 7, config, dry_run)
         return output.getvalue()
 
-    def test_patch_without_label_is_reported_without_merge_or_publication(self):
-        for dry_run in (False, True):
-            with self.subTest(dry_run=dry_run):
-                api, config = self.candidate()
-                self.assertIn('PASS REVIEW #7:', self.evaluate(api, config, dry_run))
-                self.assertFalse(any(call[0] in ('PUT', 'POST') for call in api.calls))
+    def test_unlabelled_npm_patch_is_read_only_in_dry_run(self):
+        api, config = self.candidate()
+        self.assertIn('PASS DRY-RUN #7:', self.evaluate(api, config, True))
+        self.assertTrue(all(call[0] in ('GET', 'PAGES') for call in api.calls))
+
+    def test_unlabelled_npm_patch_uses_the_verified_merge_and_publication_path(self):
+        api, config = self.candidate()
+        self.assertIn('MERGED #7:', self.evaluate(api, config, False))
+        head = api.data[f'/repos/{api.repo}/pulls/7']['head']['sha']
+        root = f'/repos/{api.repo}'
+        writes = [call for call in api.calls if call[0] not in ('GET', 'PAGES')]
+        self.assertEqual(writes, [
+            ('PUT', f'{root}/pulls/7/merge', {'sha': head, 'merge_method': 'squash'}),
+            ('POST', f'{root}/actions/workflows/security-scan.yml/dispatches',
+             {'ref': 'main', 'inputs': {'expected_sha': 'c' * 40, 'publish': True}}),
+            ('POST', f'{root}/actions/workflows/codeql.yml/dispatches',
+             {'ref': 'main', 'inputs': {'expected_sha': 'c' * 40}}),
+        ])
+
+    def test_unlabelled_codeql_branch_selects_only_the_existing_codeql_policy(self):
+        api, head = sample_api(require_pipeline=True, repository='schulmanager-homework-watcher')
+        api.data[f'/repos/{api.repo}/pulls/7']['labels'] = []
+        config = m.CONFIG['schulmanager-homework-watcher']
+        self.assertEqual(m.verify_candidate(api, 7, config), (head, 'github-actions', 'b' * 40))
+        m.merge_candidate(api, 7, config, False)
+        writes = [call for call in api.calls if call[0] == 'POST']
+        self.assertEqual(writes, [
+            ('POST', f'/repos/{api.repo}/actions/workflows/codeql.yml/dispatches',
+             {'ref': 'main', 'inputs': {'expected_sha': 'c' * 40}}),
+        ])
+
+    def test_unlabelled_unrecognised_ecosystem_stays_blocked(self):
+        api, config = self.candidate()
+        api.data[f'/repos/{api.repo}/pulls/7']['head']['ref'] = 'dependabot/docker/runtime'
+        with self.assertRaisesRegex(m.Blocked, 'No unambiguous Dependabot patch classification'):
+            self.evaluate(api, config, False)
+        self.assertTrue(all(call[0] in ('GET', 'PAGES') for call in api.calls))
 
     def test_same_evidence_does_not_authorize_a_minor_update(self):
         api, config = self.candidate('1.3.0')
@@ -275,7 +306,7 @@ class Merging(unittest.TestCase):
         a.lists[f'/repos/{a.repo}/pulls/7/files'] = [{'filename': 'Dockerfile', 'status': 'modified'}]
         a.files['Dockerfile'] = 'FROM alpine:3.24.2\n'
         a.revisions[('Dockerfile', 'b' * 40)] = 'FROM alpine:3.24.1\n'
-        self.assertEqual(m.verify_candidate(a, 7, m.CONFIG['autoheal']), (sha, 'docker', 'b' * 40, True))
+        self.assertEqual(m.verify_candidate(a, 7, m.CONFIG['autoheal']), (sha, 'docker', 'b' * 40))
 
     def test_stale_label_and_misleading_diff_cannot_authorize_nonpatch(self):
         for version in ('3.25.0', '4.0.0'):
@@ -303,7 +334,7 @@ class Merging(unittest.TestCase):
 
     def test_up_to_date_validates(self):
         a, sha = sample_api(require_pipeline=True)
-        self.assertEqual(m.verify_candidate(a, 7, m.CONFIG['autoheal']), (sha, 'github-actions', 'b' * 40, True))
+        self.assertEqual(m.verify_candidate(a, 7, m.CONFIG['autoheal']), (sha, 'github-actions', 'b' * 40))
 
     def test_stale_branch_blocked(self):
         a, sha = sample_api(require_pipeline=True)
@@ -472,8 +503,9 @@ class CompleteEvidenceAndBoundDispatch(unittest.TestCase):
         for family in ('npm', 'github-actions'):
             api, head = self.candidate()
             # Classification has its own complete tests; exercise the real post-merge caller here.
+            api.data[f'/repos/{api.repo}/pulls/7']['labels'] = [{'name': f'automerge:patch:{family}'}]
             with self.subTest(family=family), patch.object(m, 'verify_candidate',
-                    return_value=(head, family, 'b' * 40, True)):
+                    return_value=(head, family, 'b' * 40)):
                 m.merge_candidate(api, 7, config, False)
             writes = [call for call in api.calls if call[0] == 'POST']
             if family == 'npm':

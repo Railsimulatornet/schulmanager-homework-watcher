@@ -30,7 +30,7 @@ CONFIG = {
         'jobs': ('build', 'trivy (amd64, ubuntu-24.04)', 'trivy (arm64, ubuntu-24.04-arm)'),
         'dispatch': 'security-scan.yml',
         'dispatch_publish': True,
-        'report_unlabelled_npm': True,
+        'classify_unlabelled_patches': True,
         'npm': ('package.json', 'package-lock.json', 'npm-shrinkwrap.json'),
     },
     'UGREEN-NAS-Lyrics-Downloader': {
@@ -124,13 +124,19 @@ class GitHubAPI:
         return base64.b64decode(data['content']).decode('utf-8')
 
 
-def patch_family(pr, allow_unlabelled_npm=False):
+def patch_family(pr, classify_unlabelled=False):
     labels = {x['name'] for x in pr['labels']}
     families = [family for label, family in PATCH_LABELS.items() if label in labels]
     if len(families) == 1:
-        return families[0], True
-    if not families and allow_unlabelled_npm:
-        return 'npm', False
+        return families[0]
+    if not families and classify_unlabelled:
+        # The Dependabot branch identifies the ecosystem only. The immutable
+        # diff, upstream release and required checks must still prove a patch.
+        ref = pr['head']['ref']
+        if ref.startswith('dependabot/npm_and_yarn/'):
+            return 'npm'
+        if ref.startswith('dependabot/github_actions/'):
+            return 'github-actions'
     raise Blocked('No unambiguous Dependabot patch classification')
 
 
@@ -260,7 +266,7 @@ def verify_checks(api, head, config, require_pipeline):
 
 
 def verify_actual_patch(api, pr, family, files):
-    """A label only selects candidates; immutable file contents prove the update."""
+    """Classification only selects a verifier; immutable contents prove the patch."""
     paths = [file['filename'] for file in files]
     if family == 'npm':
         supported = {'package.json', 'package-lock.json'}
@@ -296,7 +302,7 @@ def verify_candidate(api, number, config, event_sha=None):
     sha = pr['head']['sha']
     if event_sha and sha != event_sha:
         raise Blocked('Trigger belongs to an older commit')
-    family, labelled = patch_family(pr, config.get('report_unlabelled_npm', False))
+    family = patch_family(pr, config.get('classify_unlabelled_patches', False))
     files = api.pages(f'/repos/{repo}/pulls/{int(number)}/files')
     require_pipeline = eligible_files(family, files, config)
     if family == 'github-actions':
@@ -312,14 +318,11 @@ def verify_candidate(api, number, config, event_sha=None):
         raise Blocked('PR not proven mergeable')
     verify_actual_patch(api, pr, family, files)
     verify_checks(api, sha, config, require_pipeline)
-    return sha, family, main, labelled
+    return sha, family, main
 
 
 def merge_candidate(api, number, config, dry_run, event_sha=None):
-    sha, family, verified_main, labelled = verify_candidate(api, number, config, event_sha)
-    if not labelled:
-        print(f'PASS REVIEW #{number}: verified {sha}, family={family}; patch label missing')
-        return
+    sha, family, verified_main = verify_candidate(api, number, config, event_sha)
     if dry_run:
         print(f'PASS DRY-RUN #{number}: verified {sha}, family={family}')
         return
@@ -327,6 +330,10 @@ def merge_candidate(api, number, config, dry_run, event_sha=None):
     pr = api.get(f'/repos/{api.repo}/pulls/{int(number)}')
     if pr['head']['sha'] != sha or pr['base']['sha'] != verified_main or current != verified_main:
         raise Blocked('PR/base moved before merge')
+    if pr.get('state') != 'open' or pr.get('draft'):
+        raise Blocked('PR is no longer open and ready for merge')
+    if patch_family(pr, config.get('classify_unlabelled_patches', False)) != family:
+        raise Blocked('Patch family changed before merge')
     result = api.request(f'/repos/{api.repo}/pulls/{int(number)}/merge', 'PUT',
                          {'sha': sha, 'merge_method': 'squash'})
     if not result or not result.get('merged'):
