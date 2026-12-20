@@ -14,7 +14,7 @@ on:
       - Container security scan
     types: [completed]
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '17 6 * * 6'
   workflow_dispatch:
     inputs:
       apply:
