@@ -4,6 +4,9 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+      day: monday
+      time: "08:35"
+      timezone: Europe/Berlin
     open-pull-requests-limit: 5
     groups:
       npm-patch:
@@ -25,6 +28,9 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+      day: monday
+      time: "08:35"
+      timezone: Europe/Berlin
     open-pull-requests-limit: 5
     groups:
       actions-patch:
