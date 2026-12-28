@@ -13,7 +13,7 @@
   "dependencies": {
     "dotenv": "18.0.10",
     "luxon": "3.7.2",
-    "node-cron": "4.6.0",
+    "node-cron": "4.6.2",
     "nodemailer": "10.6.7",
     "playwright": "1.66.1"
   }
